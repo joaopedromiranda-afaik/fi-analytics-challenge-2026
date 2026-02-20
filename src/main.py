@@ -10,6 +10,7 @@ from gemini_client import GeminiClient
 from parser import parse_model_output
 from pdf_reader import read_pdf_text
 from prompts import SYSTEM_PROMPT, USER_PROMPT_TEMPLATE
+
 # Importando a nova função que processa direto da memória
 from import_json import process_json_data 
 
@@ -29,21 +30,29 @@ def build_client() -> GeminiClient:
         max_tokens=max_tokens,
     )
 
+def get_clean_ticker(file_name: str) -> str:
+    """Extrai apenas o Ticker do nome do arquivo (ex: 'AERI12_DI_varia.pdf' -> 'AERI12')"""
+    base = os.path.splitext(file_name)[0]
+    # Quebra a string no primeiro underline, espaço, traço ou parêntese
+    parts = re.split(r'[_ \-\(]', base)
+    return parts[0] if parts else base
+
 def run_extraction(document_text: str, file_name: str) -> Dict[str, Any]:
     client = build_client()
     
-    # Limpa o nome do ficheiro para obter o Ticker
+    # Limpa o nome do arquivo para não confundir a IA
     clean_ticker = get_clean_ticker(file_name)
     
     user_prompt = USER_PROMPT_TEMPLATE.format(
         document_text=document_text,
         file_name=clean_ticker,
     )
+    
     raw = client.chat_completion(SYSTEM_PROMPT, user_prompt)
     data = parse_model_output(raw)
     
-    # --- INJEÇÃO FORÇADA (O Pulo do Gato) ---
-    # Garante que o Ticker vai estar no ficheiro final, independentemente do que a IA faça
+    # --- INJEÇÃO FORÇADA ---
+    # Garante que o Ticker vai estar no JSON final, não importa o que a IA faça
     if data and isinstance(data, list) and len(data) > 0:
         data[0]["ticker"] = clean_ticker
         
@@ -89,7 +98,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Extract debenture/CRA/CRI data from PDF using Google Gemini LLM.")
     parser.add_argument("--pdf", type=str, help="Path to PDF file")
     parser.add_argument("--text", type=str, help="Path to TXT file")
-    # Agora temos apenas um output principal, que será o Gabarito limpo
     parser.add_argument("--out", type=str, default=None, help="Path to output final JSON (default: .saida/{input_filename}.json)")
     
     args = parser.parse_args()
@@ -108,13 +116,3 @@ def main() -> None:
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     
     # Extrai os dados (fica apenas na memória RAM)
-    raw_data = run_extraction(document_text, file_name)
-    
-    # Processa os dados da memória e salva o arquivo final
-    logging.info("Processing JSON directly to gabarito format in memory...")
-    process_json_data(raw_data, args.out)
-    
-    logging.info("Gabarito final saved to %s", args.out)
-
-if __name__ == "__main__":
-    main()
